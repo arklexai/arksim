@@ -3,8 +3,12 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
+
+from arksim.evaluator import evaluate as evaluate_module
 from arksim.evaluator.base_metric import (
     ChatMessage,
     QualitativeMetric,
@@ -15,9 +19,10 @@ from arksim.evaluator.base_metric import (
 )
 from arksim.evaluator.entities import TurnItem
 from arksim.evaluator.evaluate import evaluate_turn
-from arksim.evaluator.utils.enums import EvaluationOutcomes
+from arksim.evaluator.utils.enums import AgentMetrics, EvaluationOutcomes
 from arksim.evaluator.utils.schema import QualSchema, ScoreSchema
 from arksim.llms.chat.base.usage import track_usage, usage_run, usage_tags
+from arksim.simulation_engine.tool_types import ToolCall
 
 
 def _mock_llm(score: int = 4) -> MagicMock:
@@ -227,3 +232,64 @@ class TestEvaluateTurn:
         assert tracker.records[0].component == "threaded_metric"
         assert tracker.records[0].input_tokens == 7
         assert tracker.records[0].output_tokens == 2
+
+    def test_behavior_failure_filters_use_agent_metrics_enum(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        renamed_agent = "renamed_agent_behavior_failure"
+        renamed_tool = "renamed_tool_call_behavior_failure"
+        renamed_enum = SimpleNamespace(
+            **{
+                member.name: (
+                    SimpleNamespace(value=renamed_agent)
+                    if member is AgentMetrics.AGENT_BEHAVIOR_FAILURE
+                    else SimpleNamespace(value=renamed_tool)
+                    if member is AgentMetrics.TOOL_CALL_BEHAVIOR_FAILURE
+                    else member
+                )
+                for member in AgentMetrics
+            }
+        )
+        monkeypatch.setattr(evaluate_module, "AgentMetrics", renamed_enum)
+
+        msgs = [
+            ChatMessage(role="user", content="hi"),
+            ChatMessage(role="assistant", content="hello"),
+        ]
+        turn_with_tool = TurnItem(
+            chat_id="c1",
+            turn_id=0,
+            current_turn=msgs,
+            conversation_history=msgs,
+            system_prompt="sys",
+            knowledge=["k1"],
+            profile="profile",
+            user_goal="goal",
+            tool_calls=[ToolCall(id="tc-1", name="lookup", arguments={})],
+        )
+
+        llm = _mock_llm()
+        res_agent_renamed = evaluate_turn(
+            llm, turn_with_tool, metrics_to_run=[renamed_agent]
+        )
+        assert res_agent_renamed.turn_behavior_failure == "no failure"
+        assert res_agent_renamed.qual_scores == []
+
+        res_agent_old = evaluate_turn(
+            llm, turn_with_tool, metrics_to_run=["agent_behavior_failure"]
+        )
+        assert (
+            res_agent_old.turn_behavior_failure
+            == EvaluationOutcomes.SKIPPED_GOOD_PERFORMANCE.value
+        )
+
+        res_tool_renamed = evaluate_turn(
+            llm, turn_with_tool, metrics_to_run=[renamed_tool]
+        )
+        assert len(res_tool_renamed.qual_scores) == 1
+        assert res_tool_renamed.qual_scores[0].name == renamed_agent
+
+        res_tool_old = evaluate_turn(
+            llm, turn_with_tool, metrics_to_run=["tool_call_behavior_failure"]
+        )
+        assert res_tool_old.qual_scores == []

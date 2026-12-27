@@ -392,7 +392,7 @@ class Evaluator:
         # "run all").
         _mtrs = self.params.metrics_to_run
         if self._scenario_expected and (
-            not _mtrs or "tool_call_behavior_failure" in _mtrs
+            not _mtrs or AgentMetrics.TOOL_CALL_BEHAVIOR_FAILURE.value in _mtrs
         ):
             self._apply_trajectory_matching(
                 conversations, processed_entries, turn_results
@@ -822,11 +822,11 @@ class Evaluator:
 
         # Overall Performance Analysis
         builtin_metrics = [
-            "helpfulness",
-            "coherence",
-            "verbosity",
-            "relevance",
-            "faithfulness",
+            AgentMetrics.HELPFULNESS.value,
+            AgentMetrics.COHERENCE.value,
+            AgentMetrics.VERBOSITY.value,
+            AgentMetrics.RELEVANCE.value,
+            AgentMetrics.FAITHFULNESS.value,
         ]
         valid_scores = [
             averages[(m, "turn")]
