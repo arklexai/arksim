@@ -3,8 +3,12 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
+
+from arksim.evaluator import evaluate as evaluate_module
 from arksim.evaluator.base_metric import (
     ChatMessage,
     QualitativeMetric,
@@ -23,7 +27,11 @@ from arksim.evaluator.utils.constants import (
     GOAL_COMPLETION_SCORE_WEIGHT,
     TURN_SUCCESS_RATIO_SCORE_WEIGHT,
 )
-from arksim.evaluator.utils.enums import EvaluationOutcomes, EvaluationStatus
+from arksim.evaluator.utils.enums import (
+    AgentMetrics,
+    EvaluationOutcomes,
+    EvaluationStatus,
+)
 from arksim.evaluator.utils.schema import ScoreSchema
 
 
@@ -350,3 +358,51 @@ class TestEvaluateConversation:
             custom_convo_qualitative_metrics=[BrokenQual()],
         )
         assert result.convo_qual_scores == []
+
+    def test_goal_completion_uses_agent_metrics_enum(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        renamed_value = "renamed_goal_completion"
+        renamed_enum = SimpleNamespace(
+            **{
+                member.name: (
+                    SimpleNamespace(value=renamed_value)
+                    if member is AgentMetrics.GOAL_COMPLETION
+                    else member
+                )
+                for member in AgentMetrics
+            }
+        )
+
+        class RenamedGoalCompletion(QuantitativeMetric):
+            def __init__(self, llm: object) -> None:
+                super().__init__(name=renamed_value, scope="conversation")
+
+            def score(self, score_input: ScoreInput) -> QuantResult:
+                return QuantResult(name=self.name, value=5, reason="perfect")
+
+        monkeypatch.setattr(evaluate_module, "AgentMetrics", renamed_enum)
+        monkeypatch.setattr(
+            evaluate_module, "GoalCompletionMetric", RenamedGoalCompletion
+        )
+        llm = _mock_llm(score=5, reason="perfect")
+        turns = [_turn_eval(0)]
+
+        result_renamed = evaluate_conversation(
+            llm,
+            _convo_item(turns=1),
+            turns,
+            metrics_to_run=[renamed_value],
+        )
+        assert result_renamed.goal_completion_score == 5
+        assert result_renamed.goal_completion_reason == "perfect"
+        assert result_renamed.convo_scores == []
+
+        result_old = evaluate_conversation(
+            llm,
+            _convo_item(turns=1),
+            turns,
+            metrics_to_run=["goal_completion"],
+        )
+        assert result_old.goal_completion_score == -1
+        assert result_old.convo_scores == []

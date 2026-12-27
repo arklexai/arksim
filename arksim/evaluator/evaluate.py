@@ -167,7 +167,7 @@ def evaluate_turn(
         sum(s.value for s in scores) / len(scores) if scores else SCORE_NOT_COMPUTED
     )
 
-    if _should_run("agent_behavior_failure", metrics_to_run):
+    if _should_run(AgentMetrics.AGENT_BEHAVIOR_FAILURE.value, metrics_to_run):
         qual = AgentBehaviorFailureMetric(llm).evaluate(score_input)
         turn_behavior_failure = qual.value
         turn_behavior_failure_reason = qual.reason or ""
@@ -177,7 +177,7 @@ def evaluate_turn(
 
     # Tool call behavior failure check (independent of threshold, runs when turn has tool calls)
     if (
-        _should_run("tool_call_behavior_failure", metrics_to_run)
+        _should_run(AgentMetrics.TOOL_CALL_BEHAVIOR_FAILURE.value, metrics_to_run)
         and turn_item.tool_calls
     ):
         tool_score_input = ScoreInput(
@@ -262,7 +262,7 @@ def evaluate_conversation(
     )
 
     builtin_convo_metrics: list[QuantitativeMetric] = []
-    if _should_run("goal_completion", metrics_to_run):
+    if _should_run(AgentMetrics.GOAL_COMPLETION.value, metrics_to_run):
         builtin_convo_metrics.append(GoalCompletionMetric(llm))
 
     # Run built-in and custom conversation-level metrics in parallel.
@@ -274,9 +274,11 @@ def evaluate_conversation(
         convo_item.chat_id,
     )
 
-    gc_result = next((r for r in scores if r.name == "goal_completion"), None)
+    gc_result = next(
+        (r for r in scores if r.name == AgentMetrics.GOAL_COMPLETION.value), None
+    )
     if gc_result is not None:
-        scores = [r for r in scores if r.name != "goal_completion"]
+        scores = [r for r in scores if r.name != AgentMetrics.GOAL_COMPLETION.value]
         goal_completion_score = gc_result.value
         goal_completion_reason = gc_result.reason
     else:
